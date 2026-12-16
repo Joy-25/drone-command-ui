@@ -8,6 +8,7 @@ import { createScene } from './scene3d.js';
 import { localApi } from './local-api.js';
 import { createVoice } from './voice.js';
 import { parseWithRules } from '../shared/rules.js';
+import { verifyCommand } from '../shared/verify.js';
 
 // __STANDALONE__ is set by `npm run build:standalone` (hosted demo: no server).
 const STANDALONE = __STANDALONE__;
@@ -24,6 +25,9 @@ const state = {
   controller: null,
   assumed: false, // controller filled in by an assumption, not stated by the user
   command: { text: '', parser: null, model: null },
+  verify: null,        // result of the two-pass self-check (shared/verify.js)
+  asks: new Set(),     // fields the operator must answer before sending
+  answered: [],        // fields the operator answered or confirmed
 };
 let controllers = {};
 
@@ -74,6 +78,12 @@ function buildSpec() {
       } : null,
     },
     requested_outputs: ['recommendation', 'swing_range', ...(risk ? ['risk'] : []), 'shaper'],
+    verification: state.verify ? {
+      method: state.verify.method,
+      fields: Object.fromEntries(state.verify.fields.map((f) => [f.key, f.status])),
+      defaulted: state.verify.defaulted,
+      operator_answered: [...state.answered],
+    } : null,
   };
 }
 
@@ -81,6 +91,7 @@ function missing() {
   const m = [];
   if (!(norm(disp()) > 0)) m.push('displacement');
   if (!state.controller) m.push('controller');
+  if (state.asks.size) m.push(`your answer (${[...state.asks].map((k) => FIELD_LABEL[k] ?? k).join(', ')})`);
   return m;
 }
 
@@ -94,8 +105,10 @@ function render() {
   for (const b of $('controller').querySelectorAll('button')) b.classList.toggle('assumed', state.assumed && b.classList.contains('on'));
   $('advanced').value = controllers[state.controller]?.tier === 'advanced' ? state.controller : '';
   const c = controllers[state.controller];
+  const ask = state.asks.has('controller') && state.verify?.fields.find((f) => f.key === 'controller');
   $('ctrlDetail').textContent = !c ? 'Not in the command. Choose one before sending.'
-    : state.assumed ? `Assumed: the command says "input shaper" without a type. Choose another if you meant one.`
+    : ask ? `Check: ${ask.why}.`
+    : state.assumed ? 'Safe default: the command did not name a shaper type even on the second read, so the robust shaper (widest tolerance) is used. Choose another if you meant one.'
     : state.changedFrom?.length ? `You changed your mind in the command, so the last choice was used (earlier: ${state.changedFrom.map((id) => controllers[id]?.label ?? id).join(', ')}).`
     : `${c.label}: ${c.detail}`;
   $('ctrlDetail').classList.toggle('assumed', Boolean(c && state.assumed));
@@ -144,6 +157,51 @@ function highlight() {
   }
 }
 
+// ---------- self-check panel ----------
+const FIELD_LABEL = { dx_m: 'Δx', dy_m: 'Δy', dz_m: 'Δz', displacement: 'move', controller: 'controller', max_risk_ratio: 'risk limit', cable_length_m: 'cable length', payload_mass_kg: 'payload mass' };
+const STATUS_TEXT = { confirmed: 'Confirmed', recovered: 'Found on 2nd read', defaulted: 'Safe default', ask: 'Your call', nominal: 'Nominal value' };
+function showVal(f, v) {
+  if (v == null || v === 'keep') return '—';
+  if (f.key === 'controller') return controllers[v]?.label ?? v;
+  if (f.unit === 'ratio') return `${+(v * 100).toFixed(3)} %`;
+  return `${+(+v).toFixed(3)} ${f.unit ?? ''}`;
+}
+function renderChecks() {
+  const v = state.verify;
+  const box = $('checks');
+  if (!v) { box.hidden = true; return; }
+  const open = state.asks.size;
+  const defaults = v.defaulted.length;
+  const head = open ? `<b>${open} question${open > 1 ? 's' : ''} for you</b> before anything is sent. Answer in the amber fields, or keep the suggested value.`
+    : state.answered.length ? `<b>All questions answered</b> (${state.answered.map((k) => FIELD_LABEL[k] ?? k).join(', ')}).${defaults ? ' Safe defaults are still filled in where dashed.' : ''} Review and send.`
+    : defaults ? '<b>Ready with safe defaults.</b> Where the command stayed unclear after two reads, the lowest-risk value was filled in (dashed). Review before sending.'
+    : '<b>Both checks passed.</b> Every required value was found in what was said.';
+  const rows = v.fields.filter((f) => f.status !== 'nominal').map((f) => {
+    const answered = state.answered.includes(f.key);
+    const st = answered ? 'answered' : f.status;
+    const p2 = !f.pass2 ? '<span class="dim">not needed</span>'
+      : f.pass2.found ? `${esc(showVal(f, f.pass2.value))}${f.pass2.evidence ? ` <span class="dim">“${esc(f.pass2.evidence)}”</span>` : ''}`
+      : `<span class="dim">${esc(f.pass2.why ?? 'nothing found')}</span>`;
+    const keep = f.status === 'ask' && !answered && f.suggest != null
+      ? ` <button type="button" class="keep" data-keep="${f.key}">Keep ${esc(f.suggest === 'keep' ? 'as is' : showVal(f, f.suggest))}</button>` : '';
+    return `<tr class="st-${st}">
+      <th>${esc(f.label)}</th>
+      <td>${esc(showVal(f, f.pass1))}</td>
+      <td>${f.check === 'ok' ? '<span class="okmark">ok</span>' : `<span class="flag">${esc(f.check)}</span> <span class="dim">${esc(f.checkWhy)}</span>`}</td>
+      <td>${p2}</td>
+      <td><span class="chip-st">${answered ? 'Answered' : STATUS_TEXT[f.status]}</span> ${f.why && !answered ? `<span class="dim">${esc(f.why)}</span>` : ''}${keep}</td></tr>`;
+  }).join('');
+  box.innerHTML = `<p class="checks-head st-${open ? 'ask' : defaults && !state.answered.length ? 'defaulted' : 'confirmed'}">Self-check (two passes): ${head}</p>
+    <table><thead><tr><th>Input</th><th>1st read</th><th>Check</th><th>2nd read of the transcript</th><th>Decision</th></tr></thead><tbody>${rows}</tbody></table>`;
+  box.hidden = false;
+}
+function answer(key) {
+  if (!state.asks.has(key)) return;
+  state.asks.delete(key);
+  state.answered.push(key);
+  renderChecks();
+}
+
 // ---------- actions ----------
 async function parse() {
   const text = $('cmd').value.trim();
@@ -154,21 +212,32 @@ async function parse() {
     const r = await api('/api/parse', { text, provider: $('provider').value });
     highlight();
     const p = r.parsed;
-    $('dx').value = p.dx_m ?? ''; $('dy').value = p.dy_m ?? ''; $('dz').value = p.dz_m ?? '';
-    // assumed values get a dashed border, unheard ones an amber one, until the operator edits them
+    // Pass 1 is the parser; the self-check validates it, re-reads the transcript where needed,
+    // and fills safe defaults or asks the operator (shared/verify.js).
+    const v = verifyCommand(text, p);
+    const q = v.params;
+    const status = (key) => v.fields.find((f) => f.key === key)?.status;
+    state.verify = v;
+    state.asks = new Set(v.asks);
+    state.answered = [];
+    $('dx').value = q.dx_m ?? ''; $('dy').value = q.dy_m ?? ''; $('dz').value = q.dz_m ?? '';
+    // defaulted or guessed values get a dashed border, questions an amber one, until the operator edits them
     for (const k of ['dx', 'dy', 'dz']) {
-      $(k).classList.toggle('assumed', (p.assumed ?? []).includes(`${k}_m`));
-      $(k).classList.toggle('needs', (p.missing ?? []).includes(`${k}_m`));
+      $(k).classList.toggle('assumed', status(`${k}_m`) === 'defaulted');
+      $(k).classList.toggle('needs', status(`${k}_m`) === 'ask');
     }
-    state.controller = p.controller;
-    state.assumed = (p.assumed ?? []).includes('controller');
+    state.controller = q.controller;
+    state.assumed = ['defaulted', 'ask'].includes(status('controller'));
     state.changedFrom = (p.corrections ?? []).filter((c) => c.field === 'controller').map((c) => c.from);
-    $('riskRatio').value = p.max_risk_ratio != null ? +(p.max_risk_ratio * 100).toFixed(3) : '';
+    $('riskRatio').value = q.max_risk_ratio != null ? +(q.max_risk_ratio * 100).toFixed(3) : '';
+    $('riskRatio').classList.toggle('assumed', status('max_risk_ratio') === 'defaulted');
+    $('riskRatio').classList.toggle('needs', status('max_risk_ratio') === 'ask');
     state.command = { text, parser: r.parser, model: r.model };
-    $('lAct').value = p.cable_length_m ?? '';
-    if (p.payload_mass_kg != null) $('mass').value = p.payload_mass_kg;
-    $('risk').checked = p.risk_estimation;
-    if (p.cable_length_m != null || p.payload_mass_kg != null || p.risk_estimation) $('optional').open = true;
+    $('lAct').value = q.cable_length_m ?? '';
+    if (q.payload_mass_kg != null) $('mass').value = q.payload_mass_kg;
+    $('risk').checked = q.risk_estimation;
+    if (q.cable_length_m != null || q.payload_mass_kg != null) $('optional').open = true;
+    renderChecks();
     const via = { claude: 'Claude', local: 'local model', rules: 'rules' }[r.parser];
     const fell = r.fallback_errors?.length ? ` · fallback (${esc(r.fallback_errors.join('; '))})` : '';
     $('parseMeta').innerHTML = `Parsed by <b>${via}</b> (${esc(r.model)}) in ${r.ms} ms${fell}${p.notes ? `<br>Note: ${esc(p.notes)}` : ''}`;
@@ -266,10 +335,21 @@ async function init() {
   }
   $('controller').onclick = (e) => {
     const b = e.target.closest('button[data-v]');
-    if (b) { state.controller = b.dataset.v; state.assumed = false; state.changedFrom = []; render(); }
+    if (b) { state.controller = b.dataset.v; state.assumed = false; state.changedFrom = []; answer('controller'); render(); }
   };
-  $('advanced').onchange = (e) => { if (e.target.value) { state.controller = e.target.value; state.assumed = false; state.changedFrom = []; } render(); };
-  for (const id of ['dx', 'dy', 'dz']) $(id).addEventListener('input', (e) => e.target.classList.remove('assumed', 'needs'));
+  $('advanced').onchange = (e) => { if (e.target.value) { state.controller = e.target.value; state.assumed = false; state.changedFrom = []; answer('controller'); } render(); };
+  // editing a value answers the self-check question about it
+  const answers = { dx: ['dx_m', 'displacement'], dy: ['dy_m', 'displacement'], dz: ['dz_m', 'displacement'], riskRatio: ['max_risk_ratio'], lAct: ['cable_length_m'], mass: ['payload_mass_kg'] };
+  for (const [id, keys] of Object.entries(answers)) {
+    $(id).addEventListener('input', (e) => { e.target.classList.remove('assumed', 'needs'); keys.forEach(answer); });
+  }
+  $('checks').onclick = (e) => {
+    const k = e.target.closest('button[data-keep]')?.dataset.keep;
+    if (!k) return;
+    for (const id of Object.keys(answers)) if (answers[id][0] === k) $(id).classList.remove('needs');
+    answer(k);
+    render();
+  };
   for (const id of ['dx', 'dy', 'dz', 'riskRatio', 'risk', 'samples', 'lNom', 'lAct', 'mass', 'lMin', 'lMax', 'mMin', 'mMax']) $(id).addEventListener('input', render);
   $('cmd').addEventListener('input', highlight);
   window.addEventListener('resize', highlight);

@@ -32,7 +32,7 @@ Rules:
   robust = robust / ZVD input shaper;
   minimax = minimax shaper; gsa = global sensitivity (GSA) shaper; gsa_shapley = Shapley-constrained GSA shaper.
   If the user corrects themselves ("no shaper ... no, let's use a robust shaper"), use the last choice and say so in notes.
-  If the user asks for an input shaper but names no type, use nonrobust and say in notes that it was assumed.
+  If the user asks for an input shaper but names no type, use robust (the safe default) and say in notes that it was assumed.
 - risk_estimation: true if the user asks about risk, safety, uncertainty, probability or Monte Carlo, or gives a risk ratio.
 - max_risk_ratio: the acceptable risk the user states, as a fraction (5% -> 0.05). null if not stated.
 - Use null for anything not stated. Apart from the case above, never guess the controller.`;

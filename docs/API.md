@@ -28,6 +28,9 @@ Controller types follow Baker et al., arXiv:2607.26717:
 `unshaped` = pure P-PID; `nonrobust` = A0 + A1·e^(-sT); `robust` = (A0 + A1·e^(-sT))²;
 `minimax`; `gsa` = global-sensitivity shaper; `gsa_shapley` = GSA with Shapley constraint.
 
+`verification` (added by the page, may be null): `{ method: "two-pass-v1", fields: { <input>: "confirmed" | "recovered" | "defaulted" | "ask" | "nominal" }, defaulted: [...], operator_answered: [...] }`.
+An engine can ignore it; it is there so each decision can be logged and audited.
+
 ## Response `drone-shaper-response/v0.1`
 
 ```json

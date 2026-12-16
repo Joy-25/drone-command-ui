@@ -61,6 +61,23 @@ wins and the earlier phrase is struck through.
 `Auto` tries Claude, then the local model, then rules, and shows which one answered.
 The LLM parsers run on the server side of `npm run dev`, so keys never reach the browser.
 
+## Self-check (two passes, mixed initiative)
+
+Every parse goes through `shared/verify.js`, in the browser, whichever parser produced it:
+
+1. **Check** each required input (displacement, controller, risk limit; cable and mass when mentioned)
+   against the requirements and against the transcript: missing, flagged by the parser, a number nobody
+   said, a distance left on no axis, or out of range.
+2. **Re-read** the transcript for each problem field with a second, independent extractor (window search
+   around the key words, speech-recognition spellings such as "row bust shipper", numbers in words).
+3. **Decide**: *confirmed*, *found on 2nd read*, *safe default* (still unclear and a lowest-risk value
+   exists: robust shaper, 1 % risk limit), or *your call* (no safe default, or the two reads disagree).
+   Questions block **Send** until the operator edits the value or keeps the suggestion.
+
+The page shows the result of both reads for every input; the request JSON records it under
+`verification`. Safe defaults and limits (`SAFE_DEFAULTS`, `LIMITS`) are provisional and still to be
+agreed with the control team. Tests: `npm test`.
+
 ## Compute engine
 
 The request/response contract is in [`docs/API.md`](docs/API.md) (`drone-shaper-request/v0.1`).

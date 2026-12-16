@@ -6,7 +6,7 @@ const SMALL = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, sev
 const TENS = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
 const W1 = `(?:${Object.keys(SMALL).join('|')})`;
 const WN = `(?:a\\s+hundred|(?:${Object.keys(TENS).join('|')})(?:[-\\s]${W1})?|${W1}(?:\\s+hundred)?|half(?:\\s+a)?)(?:\\s+point(?:\\s+${W1})+)?(?:\\s+and\\s+a\\s+half)?`;
-const NUM = `(\\d+(?:\\.\\d+)?|\\b${WN})`;
+export const NUM = `(\\d+(?:\\.\\d+)?|\\b${WN})`;
 export function wordsToNumber(str) {
   if (/^\d/.test(str)) return +str;
   let t = str.replace(/-/g, ' ').split(/\s+/);
@@ -46,7 +46,7 @@ export function parseWithRules(input) {
   if (cable) { out.cable_length_m = wordsToNumber(cable[1]) * UNIT[cable[2]]; take(cable, 'cable'); }
 
   const mass = text.match(new RegExp(`${NUM}\\s*(kg|kilograms?|g|grams?)\\b`));
-  if (mass) { out.payload_mass_kg = +mass[1] * (mass[2].startsWith('k') ? 1 : 0.001); take(mass, 'mass'); }
+  if (mass) { out.payload_mass_kg = wordsToNumber(mass[1]) * (mass[2].startsWith('k') ? 1 : 0.001); take(mass, 'mass'); }
 
   // Risk ratio ("risk below 5%", "5% risk", "risk ratio 0.05"): remove it before reading distances.
   const rr = text.match(/risk(?:\s+ratio)?\s*(?:of|below|under|less than|at most|max(?:imum)?|<=?|≤|=|:|is|to)?\s*(\d+(?:\.\d+)?)(?!\s*(?:km|cm|m|ft|feet|meters?|metres?|kg|g)\b)\s*(%|percent)?/) ||
@@ -122,8 +122,8 @@ export function parseWithRules(input) {
     [/non[- ]?robust|\bnominal\b|\bzv\b(?!d)/g, 'nonrobust'],
     [/without\s+(?:an?\s+)?(?:input\s+)?shap\w*|\bno\s+(?:input\s+)?shap\w*|unshaped|pure\s+p-?pid|\bp-?pid\b|\bbaseline\b/g, 'unshaped'],
     [/\brobust\b|\bzvd\b/g, 'robust'],
-    // a shaper with no type named: assume the standard (non-robust) one and say so
-    [/\binput\s+shap\w*|\bshap\w*/g, 'nonrobust', 'assumed'],
+    // a shaper with no type named: take the safe default (robust) and flag it for the self-check
+    [/\binput\s+shap\w*|\bshap\w*/g, 'robust', 'assumed'],
   ];
   const hits = [];
   const overlaps = (s0, e0) => hits.some((h) => s0 < h.e && e0 > h.s);
@@ -144,7 +144,7 @@ export function parseWithRules(input) {
     out.controller = last.id;
     if (last.flag === 'assumed') {
       out.assumed.push('controller');
-      notes.push('"input shaper" names no type, so the non-robust shaper was assumed; change it if you meant another');
+      notes.push('"input shaper" names no type, so the safe default (robust shaper) was used; change it if you meant another');
     }
     spans.push({ kind: 'controller', s: last.s, e: last.e });
     const dropped = specific.filter((h) => h !== last && h.id !== last.id);
