@@ -1,7 +1,7 @@
 // Builds docs/pipeline-full.pptx: the whole Language -> Motion pipeline, models and closed-loop checks.
 // usage: node full.js <out.pptx> <path to apply_theme.js>
 const pptxgen = require('pptxgenjs');
-const { applyTheme } = require(process.argv[3]) // pptx skill scripts/apply_theme.js;
+const { applyTheme } = require(process.argv[3]); // pptx skill scripts/apply_theme.js
 
 const THEME = {
   name: 'Language to Motion',
@@ -111,7 +111,7 @@ slide('Overview', 'The whole loop on one page', 'Top row turns speech into check
   box(X[0], Y1, W, H, 'Operator', ['speaks a command', '(or types it)'], 'human');
   box(X[1], Y1, W, H, 'Speech to text', ['Whisper, in the browser', 'small / base / large-v3 turbo', '(WebGPU, audio stays local)'], 'model');
   box(X[2], Y1, W, H, 'Language parser', ['Claude Opus 5.5', 'or local LLM (Ollama qwen3:8b)', 'or rules (regex, offline)'], 'model');
-  box(X[3], Y1, W, H, 'Self-check', ['self-corrections, guesses,', 'misheard units, missing values', '(flags, never silently guesses)']);
+  box(X[3], Y1, W, H, 'Self-check, two passes', ['check against requirements', 're-read the transcript if unclear', '(safe default or ask, never a guess)']);
   box(X[3], Y2, W, H, 'Review and edit', ['each phrase coloured like', 'the number it became', 'operator fixes and confirms'], 'human');
   box(X[2], Y2, W, H, 'JSON request', ['drone-shaper-request/v0.1', 'Δx Δy Δz, controller,', 'cable, mass, risk limit']);
   box(X[1], Y2, W, H, 'Compute engine', ['shaper design, Monte Carlo', 'swing range, risk ratio', '(MOCK until connected)'], 'lab');
@@ -183,54 +183,54 @@ slide('Models', 'Language to parameters: three parsers behind one schema', 'Auto
     { text: 'cable length, payload mass', options: { bullet: true, breakLine: true } },
     { text: 'risk estimation on/off and acceptable risk ratio', options: { bullet: true, breakLine: true } },
     { text: 'notes: assumptions and corrections in plain words', options: { bullet: true, breakLine: true } },
-    { text: 'flags: assumed and missing fields (rules parser)', options: { bullet: true, breakLine: true } },
+    { text: 'then every parser\'s output goes through the two-pass self-check', options: { bullet: true, breakLine: true } },
     { text: 'phrase positions for the colour links (rules parser)', options: { bullet: true } },
   ], { x: OX + 0.2, y: 1.85, w: 4.4, h: 4.1, fontSize: 14, valign: 'top', paraSpaceAfter: 9 });
   txt('Full version (npm run dev): all three; keys stay on the server. Public static site: rules parser only.',
     { x: 0.6, y: 6.45, w: 12.1, h: 0.35, fontSize: 13, color: MUTED, italic: true });
 }
 
-// ---------- 5. closed-loop checks ----------
+// ---------- 5. closed-loop checks: two passes ----------
 pres.addSection({ title: 'Reasoning' });
-slide('Reasoning', 'Closed-loop checks: fill, flag, or ask', 'Every value goes through the same decision before the operator sees it. Nothing is guessed silently.');
+slide('Reasoning', 'Self-check: two passes, then a safe default or a question', 'Runs after every parse, whichever parser produced the values. Nothing is guessed silently, and an open question blocks Send.');
 {
-  box(0.6, 1.6, 2.9, 0.75, 'Parsed value', ['with the phrase it came from'], 'plain', { fs: 11, tfs: 13 });
-  const dia = (x, y, w, h, t) => {
-    S.addShape(pres.shapes.DIAMOND, { x, y, w, h, fill: { color: WHITE }, line: { color: INK, width: 1.25 }, objectName: t });
-    txt(t, { x: x + 0.45, y, w: w - 0.9, h, fontSize: 12, align: 'center', valign: 'middle', bold: true });
-  };
-  dia(0.6, 2.65, 2.9, 1.25, 'Stated clearly in the words?');
-  dia(0.6, 4.2, 2.9, 1.25, 'One low-risk reading?');
-  box(4.0, 2.9, 2.7, 0.75, 'Fill the value', ['solid border'], 'ok', { fs: 11, tfs: 13 });
-  box(4.0, 4.45, 2.7, 0.75, 'Fill and mark as assumed', ['dashed border + a note'], 'assumed', { fs: 11, tfs: 13 });
-  box(0.6, 5.75, 2.9, 0.7, 'Leave empty and ask', ['amber field + a note'], 'ask', { fs: 11, tfs: 13 });
-  box(0.6, 6.7, 6.6, 0.5, 'Operator reviews, edits, confirms, then sends', [], 'human', { tfs: 13 });
-  line(2.05, 2.35, 2.05, 2.65);
-  line(3.5, 3.27, 4.0, 3.27); label('yes', 3.45, 3.0, 0.6);
-  line(2.05, 3.9, 2.05, 4.2); label('no', 2.12, 3.92, 0.4, { align: 'left' });
-  line(3.5, 4.82, 4.0, 4.82); label('yes', 3.45, 4.55, 0.6);
-  line(2.05, 5.45, 2.05, 5.75); label('no', 2.12, 5.47, 0.4, { align: 'left' });
-  line(2.05, 6.45, 2.05, 6.7);
-  path([[6.7, 3.27], [7.0, 3.27], [7.0, 6.7]]);
-  line(5.35, 5.2, 5.35, 6.7);
+  const LX = 0.6, LW = 3.1, RX = 4.2, RW = 2.7;
+  box(LX, 1.6, LW, 0.75, 'Pass 1: parsed values', ['rules, Claude or local model'], 'model', { fs: 11, tfs: 13 });
+  box(LX, 2.65, LW, 1.0, 'Check each required input', ['missing? marked as a guess?', 'number never said? distance on no axis?', 'outside the allowed range?'], 'plain', { fs: 10.5, tfs: 13 });
+  box(LX, 3.95, LW, 0.85, 'Pass 2: re-read the transcript', ['independent extractor: key-word windows,', 'ASR spellings, numbers in words'], 'plain', { fs: 10.5, tfs: 13 });
+  S.addShape(pres.shapes.DIAMOND, { x: LX + 0.2, y: 5.05, w: LW - 0.4, h: 0.95, fill: { color: WHITE }, line: { color: INK, width: 1.25 }, objectName: 'safe default?' });
+  txt('Safe default exists?', { x: LX + 0.7, y: 5.05, w: LW - 1.4, h: 0.95, fontSize: 12, bold: true, align: 'center', valign: 'middle' });
+  box(LX, 6.3, LW, 0.75, 'Ask the operator', ['amber field; Send stays locked'], 'ask', { fs: 11, tfs: 13 });
+  box(RX, 2.8, RW, 0.7, 'Confirmed', ['solid border'], 'ok', { fs: 11, tfs: 13 });
+  box(RX, 4.0, RW, 0.7, 'Confirmed / found on 2nd read', [], 'ok', { tfs: 12.5 });
+  box(RX, 5.08, RW, 0.9, 'Safe default (dashed)', ['robust shaper; lowest risk', 'limit, 1 %'], 'assumed', { fs: 11, tfs: 13 });
+  box(RX, 6.3, RW, 0.75, 'Operator reviews and sends', [], 'human', { tfs: 13 });
+  const cx = LX + LW / 2;
+  line(cx, 2.35, cx, 2.65); line(cx, 3.65, cx, 3.95); line(cx, 4.8, cx, 5.05); line(cx, 6.0, cx, 6.3);
+  label('problem', cx + 0.08, 3.68, 1.0, { align: 'left' }); label('still unclear', cx + 0.08, 4.82, 1.2, { align: 'left' }); label('no', cx + 0.08, 6.02, 0.4, { align: 'left' });
+  line(LX + LW, 3.15, RX, 3.15); label('passes', LX + LW, 2.88, RX - LX - LW);
+  line(LX + LW, 4.35, RX, 4.35); label('agrees', LX + LW, 4.08, RX - LX - LW);
+  line(LX + LW - 0.2, 5.53, RX, 5.53); label('yes', LX + LW, 5.26, RX - LX - LW);
+  line(LX + LW, 6.67, RX, 6.67); label('answer', LX + LW, 6.4, RX - LX - LW);
+  path([[RX + RW, 3.15], [RX + RW + 0.25, 3.15], [RX + RW + 0.25, 6.67], [RX + RW, 6.67]]);
+  line(RX + RW, 4.35, RX + RW + 0.25, 4.35, { arrow: false }); line(RX + RW, 5.53, RX + RW + 0.25, 5.53, { arrow: false });
 
-  const head = ['Situation', 'Example heard', 'What the system does'];
+  const head = ['Heard', 'What the two passes decide'];
   const data = [
-    ['Speaker changes mind', '"no shaper … no, robust shaper"', 'last choice wins; earlier phrase struck through'],
-    ['Shaper without a type', '"with the input shaper"', 'non-robust assumed, marked'],
-    ['Misheard unit', '"y for two minutes"', 'read as 2 m on y, marked "check it"'],
-    ['Direction, no distance', '"then fly in y"', 'y left empty, operator asked'],
-    ['Spoken numbers, fillers', '"uh, five meters"', '5 m'],
-    ['Sign in words', '"negative 12 meters" in z', 'dz = −12'],
+    ['"2 m in x … GSA shaper, risk below 5%"', 'all confirmed on the first check'],
+    ['"with the input shaper" (no type)', 'still no type on the 2nd read → safe default: robust'],
+    ['no risk limit said', 'safe default: lowest risk limit, 1 %'],
+    ['"risk below five percent"', 'parser missed it → 5 % found on the 2nd read'],
+    ['"row bust shipper" (speech recognition)', 'robust shaper found on the 2nd read'],
+    ['"no shaper … no, robust shaper"', 'speaker changed mind → 2nd read confirms robust'],
+    ['"Y direction for two minutes"', 'a time, not a distance → ask, 2 m filled in'],
+    ['model returns 30 m, speaker said 3 m', 'reads disagree → ask, 3 m suggested'],
+    ['"then fly in y" (no distance)', 'no safe default for a distance → ask'],
   ];
-  const rows = [head, ...data].map((r, i) => r.map((c, j) => ({ text: c, options: { bold: i === 0 || j === 0, color: i === 0 ? WHITE : INK, fill: { color: i === 0 ? INK : (i % 2 ? WHITE : PAPER) } } })));
-  S.addTable(rows, { x: 7.5, y: 1.6, w: 5.25, colW: [1.55, 1.85, 1.85], fontSize: 11, fontFace: 'Calibri', border: { type: 'solid', pt: 0.75, color: RULE }, margin: [0.04, 0.06, 0.04, 0.06] });
-  txt([
-    { text: 'Next: risk-aware initiative', options: { bold: true, fontSize: 13.5, breakLine: true } },
-    { text: 'low risk: proceed and flag; medium: one yes/no question; high: must confirm', options: { bullet: true, breakLine: true } },
-    { text: 'if the engine\'s risk exceeds the limit, suggest a robust or GSA shaper', options: { bullet: true, breakLine: true } },
-    { text: 'thresholds to be set with Adrian', options: { bullet: true } },
-  ], { x: 7.5, y: 5.2, w: 5.25, h: 1.6, fontSize: 12, valign: 'top', paraSpaceAfter: 3 });
+  const rows = [head, ...data].map((r, i) => r.map((c, j) => ({ text: c, options: { bold: i === 0, color: i === 0 ? WHITE : INK, fill: { color: i === 0 ? INK : (i % 2 ? WHITE : PAPER) } } })));
+  S.addTable(rows, { x: 7.55, y: 1.6, w: 5.2, colW: [2.45, 2.75], fontSize: 12, fontFace: 'Calibri', border: { type: 'solid', pt: 0.75, color: RULE }, margin: [0.03, 0.06, 0.03, 0.06] });
+  txt('Safe defaults and limits are provisional (move ≤ 30 m, cable 0.2–1.8 m, mass 0.2–1.0 kg, risk ≤ 20 %); to be agreed with Adrian. 14 automated tests cover these cases.',
+    { x: 7.55, y: 6.5, w: 5.2, h: 0.6, fontSize: 10.5, color: MUTED, italic: true });
 }
 
 // ---------- 6. compute + control ----------
@@ -277,9 +277,28 @@ slide('Status', 'Where it stands', 'Public demo: joy-25.github.io/drone-command-
       ...items.map((t, i) => ({ text: t, options: { bullet: true, breakLine: i < items.length - 1 } })),
     ], { x: x + 0.25, y: 1.95, w: 3.4, h: 3.9, fontSize: 14, valign: 'top', paraSpaceAfter: 8 });
   };
-  col(0.6, 'Working now', 'ok', ['in-browser Whisper, three model sizes', 'three parsers with automatic fallback', 'colour-linked phrases and parameters', 'self-corrections, flagged assumptions, missing-value prompts', '3D maneuver view with axis reference', 'JSON request and response contract', 'public static site on GitHub Pages']);
-  col(4.72, 'Next', 'plain', ['risk-tiered initiative: proceed, ask, or require confirmation', 'connect the compute engine (shaper design, Monte Carlo)', 'log each decision for evaluation', 'test with real speech and noise']);
-  col(8.85, 'Open questions', 'assumed', ['definition of the risk ratio', 'risk thresholds for each tier', 'which LLM runs on the vehicle\'s companion computer', 'target venue and timeline']);
+  col(0.6, 'Working now', 'ok', ['in-browser Whisper, three model sizes', 'three parsers with automatic fallback', 'colour-linked phrases and parameters', 'two-pass self-check: safe defaults or a question before sending', '3D maneuver view with axis reference', 'JSON request and response contract', 'public static site on GitHub Pages']);
+  col(4.72, 'Next', 'plain', ['risk tiers on top of the self-check: proceed, ask, or require confirmation', 'connect the compute engine (shaper design, Monte Carlo)', 'log each decision for evaluation', 'test with real speech and noise']);
+  col(8.85, 'Open questions', 'assumed', ['safe defaults and allowed ranges', 'definition of the risk ratio', 'risk thresholds for each tier', 'which LLM runs on the vehicle\'s companion computer', 'target venue and timeline']);
+}
+
+// ---------- 8. discussion ----------
+pres.addSection({ title: 'Discussion' });
+slide('Discussion', 'To decide together (meeting with Adrian, 17 Dec)', 'Each answer changes either the request format, the self-check, or the compute engine.');
+{
+  const cols = [
+    ['Single point or several?', 'model', ['today: one command = one point-to-point move (Δx, Δy, Δz); the paper\'s shapers are designed for that', 'several waypoints in one path: shape each segment, or the whole trajectory?', 'several drones or cables lifting one payload?', 'impact: the request becomes a list of waypoints; risk computed per segment or for the whole path']],
+    ['Self-check and mixed initiative', 'assumed', ['are the safe defaults right: robust shaper, lowest risk limit (1 %)?', 'when may the system go on with a default, and when must it ask? (distances: always ask?)', 'allowed ranges: move length, cable, mass, highest acceptable risk', 'which inputs are safety-critical', 'risk tiers: proceed / ask once / must confirm; suggest another shaper when risk exceeds the limit?']],
+    ['Also to settle', 'plain', ['definition of the risk ratio (e.g. share of samples above a swing limit)', 'who writes the compute engine, in which language (Python service on the JSON contract?)', 'roles, timeline, target venue']],
+  ];
+  cols.forEach(([title, kind, items], i) => {
+    const x = 0.6 + i * 4.12, k = KIND[kind];
+    S.addShape(pres.shapes.ROUNDED_RECTANGLE, { x, y: 1.7, w: 3.85, h: 4.9, rectRadius: 0.07, fill: { color: k.fill }, line: { color: k.line, width: 1.25, dashType: k.dash ?? 'solid' }, objectName: title });
+    txt([
+      { text: title, options: { bold: true, fontSize: 16, breakLine: true } },
+      ...items.map((t, j) => ({ text: t, options: { bullet: true, breakLine: j < items.length - 1 } })),
+    ], { x: x + 0.22, y: 1.88, w: 3.42, h: 4.6, fontSize: 13, valign: 'top', paraSpaceAfter: 7 });
+  });
 }
 
 (async () => {
